@@ -24,6 +24,7 @@ npm i -D github:jeroenwijnen98/standards#v0.5.0
 | `tsconfig/bundler.json` | base + `bundler` resolution and the DOM, for an esbuild-built browser app. |
 | `.github/workflows/node-test.yml` | Reusable CI job: `npm ci`, `npm test`. |
 | `mini-ui/` | The `mini-ui` command: real clicks, keys and screenshots in a native macOS app on the Mac mini, over ssh. `docs/ui-testing.md` says when to use it rather than Playwright. |
+| `sign-app/` | The `sign-app <bundle.app>` command: signs a macOS app with one fixed local identity, so its permissions survive updates. Link it once per Mac: `ln -sf ~/Developer/standards/sign-app/sign-app ~/.local/bin/`. |
 | `pwa/` | What the Cloudflare-hosted PWAs (grocer, stronger, stillness) share about Access, pairing and the service worker, and the `pwa-check` command. See below. |
 | `sandcastle/` | The Sandcastle loop every repo runs (plan → implement + review → merge), its prompt templates, and the `sandcastle-setup` command that writes a repo's Dockerfile. See below. |
 
@@ -174,7 +175,7 @@ copied setup onto this one.
 
 1. Change it here, `npm test`, commit, tag the next version (`git tag v0.2.0`), push with tags.
 2. Bump one repo (`npm i -D github:jeroenwijnen98/standards#v0.3.0`), fix what breaks, then the rest.
-3. `npm run status` lists the version each repo in `~/Developer` is on, and any `node --test` script missing `--test-timeout`.
+3. `npm run status` lists the version each repo in `~/Developer` is on, any `node --test` script missing `--test-timeout`, and the installed apps that are still ad-hoc signed.
 
 A rule belongs here when every repo should have it. A rule for one repo, or one
 stack, stays in that repo's config.

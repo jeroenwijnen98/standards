@@ -3,6 +3,8 @@
 // newest tag here, and any `node --test` script without --test-timeout (a
 // test that leaks a handle then hangs the run instead of failing), and whether
 // its Sandcastle setup is on the shared runner and in sync with it.
+// Ends with the installed apps that are ad-hoc signed: macOS asks for their
+// permissions again after every update, and `sign-app` prevents that.
 // Usage: npm run status
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -49,3 +51,22 @@ for (const repo of readdirSync(developer).sort()) {
   const commit = resolved.split("#")[1]?.slice(0, 7) ?? "not installed";
   console.log(`${repo.padEnd(20)} ${spec.split("#")[1] ?? spec}  ${commit}${warning}`);
 }
+
+// An app belongs to the repo whose installer names it. Reads the installers
+// rather than package.json, since a Swift repo has none.
+const applications = "/Applications";
+const installers = readdirSync(developer)
+  .map((repo) => ({ repo, path: join(developer, repo, "install-app.command") }))
+  .filter(({ path }) => existsSync(path))
+  .map(({ repo, path }) => ({ repo, text: readFileSync(path, "utf8") }));
+const adHoc = (existsSync(applications) ? readdirSync(applications) : [])
+  .filter((file) => file.endsWith(".app"))
+  .flatMap((file) => {
+    const app = file.slice(0, -".app".length);
+    const owner = installers.find(({ text }) => text.includes(`/${file}`) || text.includes(`APP_NAME="${app}"`));
+    if (!owner) return [];
+    // codesign describes a signature on stderr.
+    const { stderr } = spawnSync("codesign", ["-dv", join(applications, file)], { encoding: "utf8" });
+    return stderr?.includes("Signature=adhoc") ? [`${owner.repo.padEnd(20)} ${file}`] : [];
+  });
+if (adHoc.length > 0) console.log(`\nad-hoc signed, use sign-app:\n${adHoc.join("\n")}`);

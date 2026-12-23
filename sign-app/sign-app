@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# sign-app <bundle.app> [codesign option...]: sign a macOS app with this Mac's
+# own fixed identity, and verify it. Extra options go to codesign, such as
+# `--options runtime`.
+#
+# macOS ties folder, camera and other permissions to the signature. An ad-hoc
+# one (`codesign -s -`) changes with every build, so every update asks again.
+# This never falls back to ad-hoc: it signs with the identity or fails.
+#
+# The self-signed identity is made on first use and shared by every app. It
+# lives in its own keychain, unlocked with a generated password, so signing
+# never prompts, over ssh either. Losing it costs one more round of questions.
+set -euo pipefail
+
+usage="usage: sign-app <bundle.app> [codesign option...]"
+[[ $# -ge 1 ]] || { echo "$usage" >&2; exit 2; }
+app="${1%/}"
+shift
+[[ -f $app/Contents/Info.plist ]] || { echo "sign-app: no app bundle at $app" >&2; exit 1; }
+
+KC="$HOME/Library/Keychains/sign-app.keychain-db"
+PASS_FILE="$HOME/.config/sign-app/keychain-pass"
+IDENTITY="Local App Signing"
+
+if [[ ! -f $KC ]]; then
+  tmp=$(mktemp -d)
+  made=0
+  # A half-made keychain must not pass for a finished one next time.
+  trap 'rm -rf "$tmp"; [[ $made == 1 ]] || security delete-keychain "$KC" 2>/dev/null || true' EXIT
+  mkdir -p "$(dirname "$PASS_FILE")"
+  (umask 077 && /usr/bin/openssl rand -hex 24 >"$PASS_FILE")
+  pass=$(cat "$PASS_FILE")
+  security create-keychain -p "$pass" "$KC"
+  security set-keychain-settings "$KC"
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$IDENTITY" \
+    -addext "keyUsage=critical,digitalSignature" \
+    -addext "extendedKeyUsage=critical,codeSigning" \
+    -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>/dev/null
+  /usr/bin/openssl pkcs12 -export -inkey "$tmp/key.pem" -in "$tmp/cert.pem" \
+    -out "$tmp/id.p12" -passout pass:sign-app
+  security import "$tmp/id.p12" -k "$KC" -P sign-app -T /usr/bin/codesign >/dev/null
+  security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$KC" >/dev/null
+  # codesign only finds identities in keychains on the search list.
+  listed=()
+  while IFS= read -r k; do [[ $k == "$KC" ]] || listed+=("$k"); done \
+    < <(security list-keychains -d user | sed -E 's/^ *"(.*)"$/\1/')
+  security list-keychains -d user -s ${listed[@]+"${listed[@]}"} "$KC"
+  made=1
+  echo "sign-app: created signing identity \"$IDENTITY\"" >&2
+fi
+
+security unlock-keychain -p "$(cat "$PASS_FILE")" "$KC"
+codesign --force --deep "$@" --keychain "$KC" --sign "$IDENTITY" "$app"
+codesign --verify --deep --strict "$app"
+echo "signed $app as \"$IDENTITY\""
