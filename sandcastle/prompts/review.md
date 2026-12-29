@@ -29,6 +29,9 @@ Review the code changes on branch `{{BRANCH}}` and improve code clarity, consist
    - Are new/changed behaviours covered by tests?
    - Are there unsafe casts, `any` types, or unchecked assumptions?
    - Does the code use `GLOSSARY.md`'s terms, not the synonyms it says to avoid?
+   - Does each `GLOSSARY.md` entry this branch adds or changes still say what the term *is*,
+     in a sentence or two? Leave behaviour to code and tests, and reasons to an ADR. Longer is
+     fine if the term needs it.
    - Does the change introduce injection vulnerabilities, credential leaks, or other security issues?
    - Does `npx flake-check {{TARGET_BRANCH}}` print nothing? Each line is a test this branch
      made wait on real time. Rewrite it with `mock.timers`, an injected clock, or an await on
