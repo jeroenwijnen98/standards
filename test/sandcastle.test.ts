@@ -140,7 +140,10 @@ function diverged() {
     worktree,
     startAgent: () => {
       git("worktree", "add", "-q", "-b", branch, worktree);
-      spawnSync("git", ["merge", "theirs"], { cwd: worktree });
+      // git merge wants an identity before it starts, even for a conflict.
+      const args = ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "theirs"];
+      const out = spawnSync("git", args, { cwd: worktree, encoding: "utf8" });
+      assert.equal(out.status, 1, out.stderr);
     },
   };
 }
