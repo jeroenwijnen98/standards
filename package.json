@@ -1,6 +1,6 @@
 {
   "name": "@jeroenwijnen98/standards",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -16,9 +16,9 @@
     }
   },
   "peerDependencies": {
+    "@ai-hero/sandcastle": "^0.12.0",
     "@oxlint/plugins": "1.86.0",
     "oxlint": "1.86.0",
-    "@ai-hero/sandcastle": "^0.12.0",
     "zod": "^4.5.4"
   },
   "scripts": {
@@ -37,6 +37,7 @@
     "checked-tree": "hooks/checked-tree",
     "comment-width": "comment-width/cli.js",
     "flake-check": "flake-check/cli.js",
+    "lint-py": "dist/lint-py.js",
     "pwa-check": "pwa/cli.js",
     "sandcastle-merge-main": "sandcastle/merge-main.js",
     "sandcastle-setup": "sandcastle/cli.js"
@@ -54,5 +55,8 @@
     "zod": {
       "optional": true
     }
+  },
+  "dependencies": {
+    "@astral-sh/ruff-wasm-nodejs": "0.16.10"
   }
 }

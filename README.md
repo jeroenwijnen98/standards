@@ -1,12 +1,13 @@
 # standards
 
-The lint and type-check rules shared by the TypeScript repos in `~/Developer`.
+The lint and type-check rules shared by the TypeScript and Python repos in
+`~/Developer`.
 A repo installs a tagged version as a dev dependency, extends the shared base
 and adds its own rules on top. A rule added here reaches a repo when it bumps
 the tag.
 
 ```
-npm i -D github:jeroenwijnen98/standards#v0.5.0
+npm i -D github:jeroenwijnen98/standards#v0.7.0
 ```
 
 ## What's here
@@ -17,6 +18,8 @@ npm i -D github:jeroenwijnen98/standards#v0.5.0
 | `oxlint/anti-slop/` | Vendored [anti-slop](https://github.com/dmmulroy/anti-slop) source, see `UPSTREAM.md`. |
 | `dist/anti-slop/` | The same plugin with its types stripped (`npm run build`). Node won't strip types under `node_modules`, so this is what repos load. Committed; `npm test` fails when stale. |
 | `comment-width/` | The `comment-width` command: comments that wrap stay within 80 columns, a one-line comment within a width the repo picks. oxlint has no comments-only max-len. |
+| `ruff/base.toml` | Base ruff config for Python. See below. |
+| `ruff/lint-py.ts` | The `lint-py` command: ruff over a repo's Python, from npm. Repos run its build, `dist/lint-py.js`. |
 | `flake-check/` | The `flake-check` command: the real waits (`setTimeout` with a delay) and real-clock readings (`Date.now()`, `performance.now()`, `new Date()`) a branch adds to its tests. The Sandcastle reviewer runs it; it reads only added lines, so the repos' existing waits don't block anything. |
 | `hooks/checked-tree` | The `checked-tree` command: stamps the tree a full check passed on, so the pre-commit hook skips re-running it there. Hands the check no `GIT_*`. |
 | `tsconfig/base.json` | strict, noEmit, and the flags for Node's type stripping: `erasableSyntaxOnly`, `verbatimModuleSyntax`, `allowImportingTsExtensions`. |
@@ -91,6 +94,39 @@ jobs:
   test:
     uses: jeroenwijnen98/standards/.github/workflows/node-test.yml@<commit>
 ```
+
+## Python
+
+`ruff.toml` at the repo root extends the base; what it sets itself wins:
+
+```toml
+extend = "node_modules/@jeroenwijnen98/standards/ruff/base.toml"
+# For this repo only. A base rule turned off here says why.
+line-length = 100
+extend-exclude = ["legacy"]
+
+[lint]
+extend-select = ["E501"] # adds to the base's rules; `select` replaces them
+
+[lint.pycodestyle]
+max-doc-length = 88
+```
+
+```json
+"lint:py": "lint-py"
+```
+
+`lint-py` runs ruff's WebAssembly build, so `npm ci` installs everything. It
+lints the `.py` files git knows about, prints `path:line:column: CODE message`
+per hit and exits 1. A native `ruff check` reads the same file the same way,
+with two differences: `lint-py` does not take the Python version from
+`pyproject.toml` (set `target-version` if it matters), and it reads only the
+`ruff.toml` in the folder it runs in.
+
+It stops with exit 2 on TOML or a setting it does not support, since the
+WebAssembly build ignores some of those silently. Excludes are plain names or
+paths, no globs. Support for another setting goes in `KNOWN` in
+`ruff/lint-py.ts`; run `npm run build` after.
 
 ## Cloudflare PWAs
 

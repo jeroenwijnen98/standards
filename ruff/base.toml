@@ -1,0 +1,15 @@
+# The Python lint rules every repo shares. A repo's ruff.toml extends this file
+# and sets only what differs; `lint-py` and a native `ruff check` both read it.
+#
+# Only rules a reviewer had to apply by hand. A rule added here says why.
+
+[lint]
+select = [
+  "F",       # pyflakes: unused imports and names, undefined names
+  "E401",    # one import per line
+  "FURB171", # `x == y`, not `x in (y,)`
+  "W505",    # comment and docstring width, set below
+]
+
+[lint.pycodestyle]
+max-doc-length = 80 # the same as comment-width

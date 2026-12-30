@@ -46,10 +46,10 @@ test("the base tsconfig rejects syntax Node cannot strip", () => {
   assert.match(run.stdout, /violations\.ts\(5,\d+\).*TS1484/);
 });
 
-test("dist/anti-slop is the current build of oxlint/anti-slop", () => {
+test("dist is the current build of oxlint/anti-slop and ruff/lint-py.ts", () => {
   const fresh = mkdtempSync(join(tmpdir(), "standards-build-"));
   execFileSync(process.execPath, [join(root, "scripts/build.ts"), fresh], { stdio: "ignore" });
-  const committed = join(root, "dist/anti-slop");
+  const committed = join(root, "dist");
   const files = (dir: string) =>
     readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile() && entry.name !== ".DS_Store")
