@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { composePrompt, loadConfig, parseProject, renderDockerfile, withDefaults } from "../sandcastle/compose.js";
-import { commitsAhead } from "../sandcastle/git.js";
+import { commitsAhead, mergeThroughBranch } from "../sandcastle/git.js";
 
 const root = join(import.meta.dirname, "..");
 const cli = join(root, "sandcastle/cli.js");
@@ -79,6 +79,10 @@ test("the prompts carry the project's sections, check rules and reinstall step",
   const merge = composePrompt("merge", config, project);
   assert.match(merge, /touched `requirements.txt`, run `pip install --user -r requirements.txt`/);
   assert.match(merge, /touched `package-lock.json`, run `npm ci/);
+  const mergeMain = composePrompt("merge-main", config, project);
+  assert.match(mergeMain, /`npm test` must pass\./);
+  assert.match(mergeMain, /touched `package-lock.json`, run `npm ci/);
+  assert.doesNotMatch(mergeMain, /<!--/);
 });
 
 test("project.md must have Checks and no unknown section", () => {
@@ -109,4 +113,74 @@ test("commitsAhead counts a branch's commits the current branch lacks by patch, 
   git("checkout", "-q", "main");
   git("cherry-pick", "sandcastle/issue-3");
   assert.equal(commitsAhead(repo, "sandcastle/issue-3"), 0);
+});
+
+// main and `theirs` conflict on file `a`; the agent works in a worktree of
+// `branch`, as Sandcastle gives it one.
+function diverged() {
+  const repo = mkdtempSync(join(tmpdir(), "standards-merge-"));
+  const git = (...args: string[]) => gitIn(repo, ...args);
+  const write = (content: string, message: string) => {
+    writeFileSync(join(repo, "a"), content);
+    git("add", "a");
+    git("commit", "-q", "-m", message);
+  };
+  git("init", "-q", "-b", "main");
+  write("base\n", "base");
+  git("checkout", "-q", "-b", "theirs");
+  write("theirs\n", "theirs");
+  git("checkout", "-q", "main");
+  write("ours\n", "ours");
+  const branch = "sandcastle/merge-main-1";
+  const worktree = join(repo, ".git/agent");
+  return {
+    repo,
+    git,
+    branch,
+    worktree,
+    startAgent: () => {
+      git("worktree", "add", "-q", "-b", branch, worktree);
+      spawnSync("git", ["merge", "theirs"], { cwd: worktree });
+    },
+  };
+}
+
+function gitIn(cwd: string, ...args: string[]) {
+  const out = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  return out.stdout.trim();
+}
+
+test("mergeThroughBranch moves main to a finished merge and drops the branch", async () => {
+  const { repo, git, branch, worktree, startAgent } = diverged();
+  await mergeThroughBranch(repo, branch, git("rev-parse", "theirs"), async () => {
+    startAgent();
+    writeFileSync(join(worktree, "a"), "both\n");
+    gitIn(worktree, "commit", "-qam", "merge");
+    git("worktree", "remove", worktree);
+  });
+  assert.equal(readFileSync(join(repo, "a"), "utf8"), "both\n");
+  git("merge-base", "--is-ancestor", "theirs", "main");
+  assert.equal(git("branch", "--list", "sandcastle/*"), "");
+});
+
+test("mergeThroughBranch leaves main alone when the merge is unfinished, missing or failed", async () => {
+  const { repo, git, branch, startAgent } = diverged();
+  const before = git("rev-parse", "main");
+  const theirs = git("rev-parse", "theirs");
+  const merges = {
+    unfinished: async () => startAgent(),
+    missing: async () => void git("branch", branch),
+    failed: async () => {
+      startAgent();
+      throw new Error("limit");
+    },
+  };
+  for (const [name, merge] of Object.entries(merges)) {
+    await assert.rejects(mergeThroughBranch(repo, branch, theirs, merge), undefined, name);
+    assert.equal(git("rev-parse", "main"), before, name);
+    assert.equal(git("status", "--porcelain"), "", name);
+    assert.equal(git("branch", "--list", "sandcastle/*"), "", name);
+    assert.equal(git("worktree", "list").split("\n").length, 1, name);
+  }
 });

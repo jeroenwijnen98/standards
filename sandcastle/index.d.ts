@@ -28,3 +28,9 @@ export interface SandcastleConfig {
 }
 
 export function runSandcastle(config: SandcastleConfig): Promise<void>;
+
+/**
+ * Merges origin/main into the checked-out main of `repo` with an agent; throws,
+ * main untouched, when it could not.
+ */
+export function mergeOriginMain(repo: string, config: SandcastleConfig): Promise<void>;

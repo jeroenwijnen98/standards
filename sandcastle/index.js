@@ -17,7 +17,7 @@ import * as sandcastle from "@ai-hero/sandcastle";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 import { z } from "zod";
 import { staleFiles, withDefaults, writePrompts } from "./compose.js";
-import { commitsAhead } from "./git.js";
+import { commitsAhead, git, mergeThroughBranch } from "./git.js";
 
 const planSchema = z.object({
   issues: z.array(z.object({ id: z.string(), title: z.string(), branch: z.string() })),
@@ -60,6 +60,72 @@ async function settleInPool(items, limit, fn) {
   return results;
 }
 
+/**
+ * Install the repo's dependencies in each sandbox, so the checks the agents
+ * run have what they need. Not --quiet: an install that fails here is
+ * otherwise invisible, and the agent meets it later as an import error it did
+ * not cause. The planner only reads issues, so it goes without.
+ * @param {ReturnType<typeof withDefaults>} config
+ */
+function installHooks(config) {
+  return {
+    sandbox: {
+      onSandboxReady: config.install.map(({ command }) => ({ command, timeoutMs: 300_000 })),
+    },
+  };
+}
+
+/**
+ * The run itself, or when it ended without a completion signal, the run
+ * resumed once.
+ * @template {{ completionSignal?: string, commits: { sha: string }[], resume?: (prompt: string) => Promise<any> }} R
+ * @param {R} result
+ * @param {string} label
+ * @returns {Promise<R>}
+ */
+async function resumedOnce(result, label) {
+  if (result.completionSignal !== undefined || !result.resume) return result;
+  console.warn(`  ! ${label} stopped without completing; resuming it once`);
+  const more = await result.resume(RESUME_PROMPT);
+  return { ...more, commits: [...result.commits, ...more.commits] };
+}
+
+const COMPLETE = "<promise>COMPLETE</promise>";
+const BLOCKED = "<promise>BLOCKED</promise>";
+
+/**
+ * Merges origin/main into the checked-out main with an agent, for when the two
+ * conflict. Throws when it could not, main untouched (mergeThroughBranch).
+ * @param {string} repo
+ * @param {import("./index.d.ts").SandcastleConfig} input
+ */
+export async function mergeOriginMain(repo, input) {
+  const config = withDefaults(input);
+  const sha = git(repo, "rev-parse", "origin/main");
+  const branch = `sandcastle/merge-main-${sha.slice(0, 12)}`;
+  await mergeThroughBranch(repo, branch, sha, async () => {
+    const result = await resumedOnce(
+      await sandcastle.run({
+        cwd: repo,
+        sandbox: docker(),
+        name: "merge-main",
+        branchStrategy: { type: "branch", branch },
+        hooks: installHooks(config),
+        maxIterations: 1,
+        agent: sandcastle.claudeCode(config.model),
+        promptFile: writePrompts(repo, config)["merge-main"],
+        promptArgs: { SHA: sha },
+        completionSignal: [COMPLETE, BLOCKED],
+      }),
+      "merge-main",
+    );
+    if (result.completionSignal === BLOCKED) {
+      throw new Error("the merge agent left the choice to the maintainer, see .sandcastle/logs/");
+    }
+    if (result.completionSignal !== COMPLETE) throw new Error("the merge agent stopped without completing");
+  });
+}
+
 /** @param {import("./index.d.ts").SandcastleConfig} input */
 export async function runSandcastle(input) {
   const repo = process.cwd();
@@ -72,15 +138,7 @@ export async function runSandcastle(input) {
     console.warn(`! .sandcastle/${stale.join(", ")} out of date: run \`npx sandcastle-setup sync\``);
   }
 
-  // Install the repo's dependencies in each sandbox, so the checks the agents
-  // run have what they need. Not --quiet: an install that fails here is
-  // otherwise invisible, and the agent meets it later as an import error it
-  // did not cause. The planner only reads issues, so it goes without.
-  const hooks = {
-    sandbox: {
-      onSandboxReady: config.install.map(({ command }) => ({ command, timeoutMs: 300_000 })),
-    },
-  };
+  const hooks = installHooks(config);
 
   /** @type {string[]} */
   const incomplete = [];
@@ -91,12 +149,7 @@ export async function runSandcastle(input) {
    * @returns {Promise<R>}
    */
   const finished = async (result, label) => {
-    let done = result;
-    if (done.completionSignal === undefined && done.resume) {
-      console.warn(`  ! ${label} stopped without completing; resuming it once`);
-      const more = await done.resume(RESUME_PROMPT);
-      done = { ...more, commits: [...done.commits, ...more.commits] };
-    }
+    const done = await resumedOnce(result, label);
     if (done.completionSignal === undefined) incomplete.push(label);
     return done;
   };

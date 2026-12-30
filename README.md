@@ -168,6 +168,13 @@ check` exits 1 when they are stale, the runner warns, and `npm run status` lists
 it. `sandcastle-setup prompts <dir>` writes the composed prompts to read them;
 each run also leaves them in `.sandcastle/logs/prompts/`.
 
+`sandcastle-merge-main`, run in a repo whose `main` conflicts with
+`origin/main`, has an agent do that merge on a branch of its own, with the
+repo's checks, and fast-forwards `main` to it. It pushes nothing. When the agent
+does not finish, `main` stays as it was and it exits 1. Productivity Hub's
+`push_main` runs it from its own copy of this package, so only Productivity Hub
+has to bump for a change to it.
+
 The `sandcastle-setup` skill in claude-setup (which drives this command) sets a repo up, or moves an old
 copied setup onto this one.
 

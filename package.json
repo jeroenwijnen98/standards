@@ -1,6 +1,6 @@
 {
   "name": "@jeroenwijnen98/standards",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -38,6 +38,7 @@
     "comment-width": "comment-width/cli.js",
     "flake-check": "flake-check/cli.js",
     "pwa-check": "pwa/cli.js",
+    "sandcastle-merge-main": "sandcastle/merge-main.js",
     "sandcastle-setup": "sandcastle/cli.js"
   },
   "peerDependenciesMeta": {
