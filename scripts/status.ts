@@ -2,7 +2,9 @@
 // package.json asks for and the commit its lockfile resolved, next to the
 // newest tag here, and any `node --test` script without --test-timeout (a
 // test that leaks a handle then hangs the run instead of failing), and whether
-// its Sandcastle setup is on the shared runner and in sync with it.
+// its Sandcastle setup is on the shared runner and in sync with it. Also any
+// repo on the standards whose .gitignore lacks .worktrees/: oxlint then loads
+// a worktree's config too and fails on the plugin being registered twice.
 // Ends with the installed apps that are ad-hoc signed: macOS asks for their
 // permissions again after every update, and `sign-app` prevents that.
 // Usage: npm run status
@@ -30,6 +32,11 @@ function sandcastle(dir: string): string {
   return check.status === 0 ? "  sandcastle: ok" : "  sandcastle: stale, run `npx sandcastle-setup sync`";
 }
 
+function ignoresWorktrees(dir: string): boolean {
+  const file = join(dir, ".gitignore");
+  return existsSync(file) && /^\/?\.worktrees\/?$/m.test(readFileSync(file, "utf8"));
+}
+
 for (const repo of readdirSync(developer).sort()) {
   const manifest = join(developer, repo, "package.json");
   if (!existsSync(manifest)) continue;
@@ -49,7 +56,8 @@ for (const repo of readdirSync(developer).sort()) {
     ? (JSON.parse(readFileSync(lockfile, "utf8")).packages?.[`node_modules/${name}`]?.resolved ?? "")
     : "";
   const commit = resolved.split("#")[1]?.slice(0, 7) ?? "not installed";
-  console.log(`${repo.padEnd(20)} ${spec.split("#")[1] ?? spec}  ${commit}${warning}`);
+  const worktrees = ignoresWorktrees(join(developer, repo)) ? "" : "  .gitignore lacks .worktrees/";
+  console.log(`${repo.padEnd(20)} ${spec.split("#")[1] ?? spec}  ${commit}${warning}${worktrees}`);
 }
 
 // An app belongs to the repo whose installer names it. Reads the installers

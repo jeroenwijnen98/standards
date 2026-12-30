@@ -51,6 +51,12 @@ export default defineConfig({
 The repo also needs `oxlint` and `@oxlint/plugins` as dev dependencies, at the
 versions in this `package.json`'s `peerDependencies`.
 
+Its own `.gitignore` lists `.worktrees/`. Otherwise oxlint also loads the
+config of a worktree in there and stops with "Plugin name 'anti-slop' is
+already registered". An `ignorePatterns` entry does not prevent that, and a
+line in the global gitignore does not either. `npm run status` lists the repos
+without it.
+
 `package.json`'s lint script runs `comment-width` beside oxlint. It checks the
 TS, JS, CSS, HTML, SQL and tsconfig files git knows about, skipping the
 `ignorePatterns` folders:
@@ -218,7 +224,7 @@ copied setup onto this one.
 
 1. Change it here, `npm test`, commit, tag the next version (`git tag v0.2.0`), push with tags.
 2. Bump one repo (`npm i -D github:jeroenwijnen98/standards#v0.3.0`), fix what breaks, then the rest.
-3. `npm run status` lists the version each repo in `~/Developer` is on, any `node --test` script missing `--test-timeout`, and the installed apps that are still ad-hoc signed.
+3. `npm run status` lists the version each repo in `~/Developer` is on, any `node --test` script missing `--test-timeout`, any `.gitignore` missing `.worktrees/`, and the installed apps that are still ad-hoc signed.
 
 A rule belongs here when every repo should have it. A rule for one repo, or one
 stack, stays in that repo's config.
