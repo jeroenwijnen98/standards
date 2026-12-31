@@ -105,7 +105,10 @@ function abortMergeOf(repo, branch) {
 function mergeObstacle(repo, branch) {
   // A conflict in Sandcastle's own attempt leaves that merge in progress.
   abortMergeOf(repo, branch);
-  const out = spawnSync("git", ["merge", "--no-commit", "--no-ff", branch], {
+  // git merge wants an identity before it starts; this one never commits, so
+  // a host without one would otherwise report that instead of the obstacle.
+  const identity = ["-c", "user.name=sandcastle", "-c", "user.email=sandcastle@localhost"];
+  const out = spawnSync("git", [...identity, "merge", "--no-commit", "--no-ff", branch], {
     cwd: repo,
     encoding: "utf8",
     env: { ...process.env, LC_ALL: "C" },
