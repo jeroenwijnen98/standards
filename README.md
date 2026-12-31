@@ -7,7 +7,7 @@ and adds its own rules on top. A rule added here reaches a repo when it bumps
 the tag.
 
 ```
-npm i -D github:jeroenwijnen98/standards#v0.7.0
+npm i -D github:jeroenwijnen98/standards#v0.8.0
 ```
 
 ## What's here
@@ -209,6 +209,11 @@ after changing `config.ts` and after bumping this package. `sandcastle-setup
 check` exits 1 when they are stale, the runner warns, and `npm run status` lists
 it. `sandcastle-setup prompts <dir>` writes the composed prompts to read them;
 each run also leaves them in `.sandcastle/logs/prompts/`.
+
+The loop closes no issues: Productivity Hub's sandcastle-night does, once their
+commits are on `origin/main`. After a run by hand, close them yourself. When
+Sandcastle can't merge the merger's branch into the checked-out one, the run
+exits 1 and its last line names the kept `sandcastle/merger/*` branch and why.
 
 `sandcastle-merge-main`, run in a repo whose `main` conflicts with
 `origin/main`, has an agent do that merge on a branch of its own, with the

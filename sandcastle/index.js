@@ -10,14 +10,15 @@
 //              (up to 100 iterations); if it committed, or the branch still
 //              holds unmerged commits from an earlier run, a reviewer runs in
 //              the same sandbox. maxParallel issues at a time.
-//   Merge:     one agent merges every such branch into the current branch
-//              and closes the issues.
+//   Merge:     one agent merges every such branch into the current branch.
+//              The issues stay open: sandcastle-night closes them once their
+//              commits are on origin/main.
 
 import * as sandcastle from "@ai-hero/sandcastle";
 import { docker } from "@ai-hero/sandcastle/sandboxes/docker";
 import { z } from "zod";
 import { staleFiles, withDefaults, writePrompts } from "./compose.js";
-import { commitsAhead, git, mergeThroughBranch } from "./git.js";
+import { commitsAhead, git, mergeBackFailure, mergeThroughBranch } from "./git.js";
 
 const planSchema = z.object({
   issues: z.array(z.object({ id: z.string(), title: z.string(), branch: z.string() })),
@@ -142,6 +143,8 @@ export async function runSandcastle(input) {
 
   /** @type {string[]} */
   const incomplete = [];
+  /** @type {string | undefined} */
+  let mergeFailure;
   /**
    * @template {{ completionSignal?: string, commits: { sha: string }[], resume?: (prompt: string) => Promise<any> }} R
    * @param {R} result
@@ -232,28 +235,36 @@ export async function runSandcastle(input) {
     // merge-to-head, not the bind-mount default of head: in head the container
     // works in the host checkout, and its install would swap the host's
     // node_modules for Linux binaries.
-    await finished(
-      await sandcastle.run({
-        sandbox: docker(),
-        name: "merger",
-        branchStrategy: { type: "merge-to-head" },
-        hooks,
-        maxIterations: 1,
-        agent: agent(),
-        promptFile: prompts.merge,
-        promptArgs: {
-          BRANCHES: completed.map((i) => `- ${i.branch}`).join("\n"),
-          ISSUES: completed.map((i) => `- ${i.id}: ${i.title}`).join("\n"),
-        },
-      }),
-      "merger",
+    mergeFailure = await mergeBackFailure(repo, async () =>
+      finished(
+        await sandcastle.run({
+          sandbox: docker(),
+          name: "merger",
+          branchStrategy: { type: "merge-to-head" },
+          hooks,
+          maxIterations: 1,
+          agent: agent(),
+          promptFile: prompts.merge,
+          promptArgs: {
+            BRANCHES: completed.map((i) => `- ${i.branch}`).join("\n"),
+            ISSUES: completed.map((i) => `- ${i.id}: ${i.title}`).join("\n"),
+          },
+        }),
+        "merger",
+      ),
     );
+    if (mergeFailure) break;
     console.log("\nBranches merged.");
   }
 
-  console.log("\nAll done.");
+  if (!mergeFailure) console.log("\nAll done.");
   if (incomplete.length > 0) {
     console.error(`\n✗ Stopped without completing: ${incomplete.join(", ")}`);
+    process.exitCode = 1;
+  }
+  // Last, on one line: sandcastle-night reports the error a run's log ends on.
+  if (mergeFailure) {
+    console.error(mergeFailure);
     process.exitCode = 1;
   }
 }

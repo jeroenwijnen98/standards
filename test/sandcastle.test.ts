@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { composePrompt, loadConfig, parseProject, renderDockerfile, withDefaults } from "../sandcastle/compose.js";
-import { commitsAhead, mergeThroughBranch } from "../sandcastle/git.js";
+import { commitsAhead, mergeBackFailure, mergeThroughBranch } from "../sandcastle/git.js";
 
 const root = join(import.meta.dirname, "..");
 const cli = join(root, "sandcastle/cli.js");
@@ -186,4 +186,67 @@ test("mergeThroughBranch leaves main alone when the merge is unfinished, missing
     assert.equal(git("branch", "--list", "sandcastle/*"), "", name);
     assert.equal(git("worktree", "list").split("\n").length, 1, name);
   }
+});
+
+test("the merge prompt closes no issue and keeps a merge in progress in place", async () => {
+  const repo = fixture();
+  const project = parseProject(readFileSync(join(repo, ".sandcastle/project.md"), "utf8"));
+  const merge = composePrompt("merge", await loadConfig(repo), project);
+  assert.doesNotMatch(merge, /gh issue close/);
+  assert.match(merge, /\{\{ISSUES\}\}/);
+  assert.match(merge, /MERGE_HEAD.*\n?.*never run `git stash`, `git checkout`, `git switch` or `git reset`/);
+});
+
+// Sandcastle's errors, as Effect's runPromise rejects with them.
+function sandcastleError(tag: string, message = "Merge failed.") {
+  return Object.assign(new Error(message), { name: `(FiberFailure) ${tag}` });
+}
+
+test("a failed merge-back is one line with the kept branch and git's reason, and no merge left behind", async () => {
+  const kept = "sandcastle/merger/20261016-001013-7eb1cb";
+  const failures = {
+    conflict: { setup: () => {}, cause: /CONFLICT \(content\): Merge conflict in a$/ },
+    // The host's own uncommitted change, which must survive.
+    dirty: {
+      setup: (repo: string) => writeFileSync(join(repo, "a"), "mine\n"),
+      cause: /error: Your local changes .* would be overwritten by merge: a$/,
+    },
+    bare: {
+      setup: (repo: string) => gitIn(repo, "config", "core.bare", "true"),
+      cause: /fatal: this operation must be run in a work tree$/,
+    },
+  };
+  for (const [name, { setup: prepare, cause }] of Object.entries(failures)) {
+    const { repo, git } = diverged();
+    const before = git("rev-parse", "main");
+    git("branch", "sandcastle/merger/20261001-000000-aaaaaa", "theirs");
+    const line = await mergeBackFailure(repo, async () => {
+      git("branch", kept, "theirs");
+      prepare(repo);
+      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", kept], { cwd: repo });
+      throw sandcastleError("SyncError");
+    });
+    assert.ok(line?.startsWith(`MergeBackError: ${kept} kept, not merged: `), `${name}: ${line}`);
+    assert.match(line, cause, name);
+    assert.doesNotMatch(line, /\n/, name);
+    git("config", "core.bare", "false");
+    assert.equal(git("rev-parse", "main"), before, name);
+    assert.equal(git("rev-parse", kept), git("rev-parse", "theirs"), name);
+    assert.notEqual(spawnSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], { cwd: repo }).status, 0, name);
+    assert.equal(readFileSync(join(repo, "a"), "utf8"), name === "dirty" ? "mine\n" : "ours\n", name);
+  }
+});
+
+test("mergeBackFailure gives Sandcastle's message when git finds no obstacle, and throws other errors on", async () => {
+  const { repo, git } = diverged();
+  const kept = "sandcastle/merger/1";
+  const line = await mergeBackFailure(repo, async () => {
+    git("branch", kept, "main");
+    throw sandcastleError("MergeToHostTimeoutError", "Merge timed out\nafter 30000ms");
+  });
+  assert.equal(line, `MergeBackError: ${kept} kept, not merged: Merge timed out after 30000ms`);
+
+  assert.equal(await mergeBackFailure(repo, async () => {}), undefined);
+  const agentError = sandcastleError("AgentError");
+  await assert.rejects(mergeBackFailure(repo, () => Promise.reject(agentError)), agentError);
 });
